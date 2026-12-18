@@ -1,0 +1,7 @@
+{
+  "name": "E2 Custom Firmware (ESP-IDF v6.1)",
+  "image": "espressif/idf:release-v6.1",
+  "remoteUser": "root",
+  "postCreateCommand": "echo 'source /opt/esp/idf/export.sh' >> ~/.bashrc",
+  "customizations": { "vscode": { "settings": { "terminal.integrated.defaultProfile.linux": "bash" } } }
+}
