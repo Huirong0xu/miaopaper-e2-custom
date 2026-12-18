@@ -788,10 +788,11 @@ static void build_space_line(void)
              (unsigned)(total_t / 10u), (unsigned)(total_t % 10u));
 }
 
-/* 设置页项定义与动态顺序表（新增壁纸设定 3 槽 / 时间样式 5 款 / 小说字号 3 档）。 */
+/* 设置页项定义与动态顺序表（新增壁纸设定 3 槽 / 时间样式 6 款 / 小说字号 3 档）。 */
 typedef enum {
     SET_ITEM_WP_SLOT = 0,
     SET_ITEM_CLOCK_STYLE,
+    SET_ITEM_HOUR12,
     SET_ITEM_READ_FONT,
     SET_ITEM_READ_DIR,
     SET_ITEM_SLEEP,
@@ -807,31 +808,27 @@ typedef enum {
 _Static_assert((size_t)SET_ITEM_COUNT <= sizeof(s_buf_set) / sizeof(s_buf_set[0]),
                "s_buf_set capacity mismatch");
 
-/* 有背光（E2S）：11 行。 */
+/* 有背光（E2S）：9 行（精简版：无小说/音乐相关项）。 */
 static const uint8_t k_set_items_bl[] = {
     SET_ITEM_WP_SLOT,
     SET_ITEM_CLOCK_STYLE,
-    SET_ITEM_READ_FONT,
-    SET_ITEM_READ_DIR,
+    SET_ITEM_HOUR12,
     SET_ITEM_SLEEP,
     SET_ITEM_BLE,
     SET_ITEM_BACKLIGHT,
     SET_ITEM_TIME,
-    SET_ITEM_READ_STATS,
     SET_ITEM_ABOUT,
     SET_ITEM_RESTORE,
 };
 
-/* 无背光（E2）：10 行，隐藏背光项。 */
+/* 无背光（E2）：8 行，隐藏背光项。 */
 static const uint8_t k_set_items_nobl[] = {
     SET_ITEM_WP_SLOT,
     SET_ITEM_CLOCK_STYLE,
-    SET_ITEM_READ_FONT,
-    SET_ITEM_READ_DIR,
+    SET_ITEM_HOUR12,
     SET_ITEM_SLEEP,
     SET_ITEM_BLE,
     SET_ITEM_TIME,
-    SET_ITEM_READ_STATS,
     SET_ITEM_ABOUT,
     SET_ITEM_RESTORE,
 };
@@ -901,12 +898,17 @@ static void settings_fill(mp_ui_state_t *v, const uint8_t *items, uint8_t count)
             r->value = s_buf_set[SET_ITEM_WP_SLOT];
             break;
         case SET_ITEM_CLOCK_STYLE:
-            r->label = "时间样式(5款)";
+            r->label = "时间样式(6款)";
             r->kind = MP_ROW_VALUE;
             snprintf(s_buf_set[SET_ITEM_CLOCK_STYLE],
                      sizeof(s_buf_set[SET_ITEM_CLOCK_STYLE]), "%s >",
                      mp_custom_clock_name(mp_settings.clock_style));
             r->value = s_buf_set[SET_ITEM_CLOCK_STYLE];
+            break;
+        case SET_ITEM_HOUR12:
+            r->label = "时间制式";
+            r->kind = MP_ROW_VALUE;
+            r->value = mp_settings.clock_hour12 ? "12小时" : "24小时";
             break;
         case SET_ITEM_READ_FONT:
             r->label = "小说字号";
@@ -2303,8 +2305,8 @@ static void lock_enter(void)
     mp_app_state.charge_popup_until_ms = 0;
     mp_app_state.prev_screen = mp_app_state.screen;
     mp_custom.lock_prev_screen = mp_app_state.screen;
-    mp_custom.lock_show_time = 0;
-    mp_custom.lock_time_until_ms = 0;
+    mp_custom.lock_show_time = 1;      /* 锁屏默认显示时钟表盘 */
+    mp_custom.lock_time_until_ms = 0;  /* 0 = 不自动超时 */
     mp_app_state.locked_from_read =
         (mp_app_state.screen == MP_SCREEN_READ ||
          mp_app_state.screen == MP_SCREEN_BOOK_INFO ||
@@ -2724,6 +2726,11 @@ static void settings_activate(void)
         mp_custom.clock_preview_style = mp_settings.clock_style % MP_CLOCK_STYLE_COUNT;
         load_lock_image();
         go_screen(MP_SCREEN_CLOCK_SETTING, 0);
+        break;
+    case SET_ITEM_HOUR12:
+        mp_settings.clock_hour12 = mp_settings.clock_hour12 ? 0u : 1u;
+        (void)mp_settings_save();
+        page_commit();
         break;
     case SET_ITEM_READ_FONT:
         mp_settings.read_font_px = (mp_settings.read_font_px == 10u) ? 12u
@@ -3278,7 +3285,7 @@ static void on_long(uint8_t key, uint32_t now)
 
 /* ================================================================== *
  * 定制五键交互分发（1:1 对齐模拟器拍板规范）：
- *   - 锁屏态：短按右键=看时间(5秒自动回壁纸)，看时间时短按左键=换5款表盘，长按右键=解锁
+ *   - 锁屏态：默认显示时钟表盘；短按右键=临时看壁纸(5秒自动回时钟)，短按左键=换6款表盘，长按右键=解锁
  *   - 任意常规页：长按右键(▶)=立即锁屏
  *   - 四卡片桌面：左/右选卡片，圆键进入，胶囊键快进音乐/上次看书
  *   - 背单词：胶囊键=发音(长按切中/英)，左/右=翻例句(长按左键退出)，圆/叉=认识/不认识看解释(长按改判)
@@ -3298,8 +3305,14 @@ static bool custom_key_dispatch(uint8_t key, uint8_t ev, uint32_t now)
             if (is_long) {
                 unlock(now);
             } else {
-                mp_custom.lock_show_time = mp_custom.lock_show_time ? 0u : 1u;
-                mp_custom.lock_time_until_ms = mp_custom.lock_show_time ? (now + 5000u) : 0u;
+                /* 默认时钟：短按▶临时切到壁纸 5 秒（超时自动回时钟），再按回时钟 */
+                if (mp_custom.lock_show_time) {
+                    mp_custom.lock_show_time = 0;
+                    mp_custom.lock_time_until_ms = now + 5000u;
+                } else {
+                    mp_custom.lock_show_time = 1;
+                    mp_custom.lock_time_until_ms = 0;
+                }
                 wall_time_refresh_now();
                 page_commit();
             }
@@ -3308,14 +3321,14 @@ static bool custom_key_dispatch(uint8_t key, uint8_t ev, uint32_t now)
         if (key == MP_KEY_LEFT && !is_long && mp_custom.lock_show_time) {
             mp_settings.clock_style = (uint8_t)((mp_settings.clock_style + 1u) % MP_CLOCK_STYLE_COUNT);
             (void)mp_settings_save();
-            mp_custom.lock_time_until_ms = now + 8000u;
+            mp_custom.lock_time_until_ms = 0;   /* 时钟常驻，不自动超时 */
             page_commit();
             return true;
         }
         return true; /* 锁屏下忽略其它误触键 */
     }
 
-    /* 2. 任意常规页面：长按右键 (▶) -> 立即锁屏展示壁纸 */
+    /* 2. 任意常规页面：长按右键 (▶) -> 立即锁屏展示时钟表盘 */
     if (key == MP_KEY_RIGHT && is_long &&
         mp_app_state.screen != MP_SCREEN_RESTORE &&
         mp_app_state.screen != MP_SCREEN_LOW_BATT) {
@@ -3326,28 +3339,17 @@ static bool custom_key_dispatch(uint8_t key, uint8_t ev, uint32_t now)
     switch (mp_app_state.screen) {
     case MP_SCREEN_HOME:
         if (key == MP_KEY_LEFT) {
-            mp_custom.home_sel = (uint8_t)((mp_custom.home_sel + 3u) % 4u);
+            mp_custom.home_sel = (uint8_t)((mp_custom.home_sel + 1u) % 2u);
             page_commit();
         } else if (key == MP_KEY_RIGHT) {
-            mp_custom.home_sel = (uint8_t)((mp_custom.home_sel + 1u) % 4u);
+            mp_custom.home_sel = (uint8_t)((mp_custom.home_sel + 1u) % 2u);
             page_commit();
         } else if (key == MP_KEY_OK) {
+            /* 精简版主桌面：0=单词 1=设置（小说 / 音乐功能已移除） */
             if (mp_custom.home_sel == 0u) {
                 go_screen(MP_SCREEN_VOCAB_BOOKS, 0);
-            } else if (mp_custom.home_sel == 1u) {
-                rescan_books();
-    mp_custom_rescan_media();
-                go_screen(s_done_n ? MP_SCREEN_SELECT : MP_SCREEN_EMPTY, 0);
-            } else if (mp_custom.home_sel == 2u) {
-                go_screen(MP_SCREEN_MUSIC_LIST, 0);
             } else {
                 go_screen(MP_SCREEN_SETTINGS, 0);
-            }
-        } else if (key == MP_KEY_MENU) {
-            if (mp_custom.music_playing) {
-                go_screen(MP_SCREEN_MUSIC_PLAY, 0);
-            } else if (s_done_n > 0) {
-                open_book_from_ui(s_done[0]);
             }
         }
         return true;
@@ -3863,6 +3865,7 @@ static void reply_locked_reject(uint8_t op)
     case MP_OP_OTA_DATA:
     case MP_OP_OTA_END:
     case MP_OP_OTA_ABORT:
+    case MP_OP_OTA_RECLAIM:
         reply_st(op, MP_ST_OTA_LOCKED);
         break;
     default:
@@ -4665,6 +4668,16 @@ static void ble_ota_abort(void)
     reply_st(MP_OP_OTA_ABORT, MP_ST_OK);
 }
 
+static void ble_ota_reclaim(void)
+{
+    if (mp_app_state.uploading) {
+        reply_st(MP_OP_OTA_RECLAIM, MP_ST_BUSY);
+        return;
+    }
+    uint8_t st = mp_ota_reclaim_stage();
+    reply_st(MP_OP_OTA_RECLAIM, st);
+}
+
 void mp_app_ble_req(const mp_ble_req_t *req)
 {
     if (!req) {
@@ -4847,6 +4860,9 @@ void mp_app_ble_req(const mp_ble_req_t *req)
         break;
     case MP_OP_OTA_ABORT:
         ble_ota_abort();
+        break;
+    case MP_OP_OTA_RECLAIM:
+        ble_ota_reclaim();
         break;
     case 0x60:
     case 0x61:
@@ -5065,7 +5081,7 @@ static uint8_t lock_deep_sleep_due(uint32_t now)
 {
     if (mp_app_state.screen != MP_SCREEN_LOCK || mp_app_state.lock_prompt ||
         mp_app_state.charge_popup || s_lock_ok_down ||
-        mp_custom.lock_show_time || mp_audio_is_playing() ||
+        (!mp_custom.lock_show_time && mp_custom.lock_time_until_ms) || mp_audio_is_playing() ||
         (input_mask() & (1u << BOARD_KEY_NEXT_GPIO)) != 0u ||
         mp_app_state.uploading || mp_app_state.debug_mode ||
         mp_settings.ble_enabled || mp_ble_running() || mp_ble_connected()) {
@@ -5220,12 +5236,12 @@ void mp_app_tick(uint32_t now)
         }
     }
 
-    if (mp_app_state.screen == MP_SCREEN_LOCK && mp_custom.lock_show_time &&
+    if (mp_app_state.screen == MP_SCREEN_LOCK && !mp_custom.lock_show_time &&
         mp_custom.lock_time_until_ms &&
         (int32_t)(now - mp_custom.lock_time_until_ms) >= 0) {
-        mp_custom.lock_show_time = 0;
+        mp_custom.lock_show_time = 1;
         mp_custom.lock_time_until_ms = 0;
-        page_commit();                /* 锁屏看时间超时，自动切回纯净壁纸 */
+        page_commit();                /* 锁屏壁纸预览超时，自动切回时钟表盘 */
     }
 
     if (mp_app_state.screen == MP_SCREEN_LOCK && mp_app_state.lock_prompt &&
@@ -5529,9 +5545,8 @@ void mp_app_boot(void)
         load_lock_image();
         mp_app_state.screen = MP_SCREEN_LOCK;
         mp_app_state.lock_enter_ms = now_ms();
-        mp_custom.lock_show_time = 1;
-        uint32_t until = now_ms() + 5000u;
-        mp_custom.lock_time_until_ms = until ? until : 1u;
+        mp_custom.lock_show_time = 1;      /* 唤醒后锁屏显示时钟 */
+        mp_custom.lock_time_until_ms = 0;
     } else if (s_woke_unlock) {
         s_woke_unlock = 0;
         if (s_rtc.magic == MP_RTC_MAGIC && s_rtc.locked_from_read &&
@@ -5599,7 +5614,7 @@ static uint32_t app_next_wait_ms(uint32_t now)
         min_wait_until(&wait, now,
                        mp_app_state.pos_dirty_ms + MP_POS_FLUSH_MS);
     }
-    if (mp_app_state.screen == MP_SCREEN_LOCK && mp_custom.lock_show_time &&
+    if (mp_app_state.screen == MP_SCREEN_LOCK && !mp_custom.lock_show_time &&
         mp_custom.lock_time_until_ms) {
         min_wait_until(&wait, now, mp_custom.lock_time_until_ms);
     }
@@ -5613,12 +5628,12 @@ static uint32_t app_next_wait_ms(uint32_t now)
     if (mp_app_state.debug_mode) {
         min_wait_until(&wait, now, mp_app_state.debug_until_ms);
     }
-    if (mp_app_state.screen == MP_SCREEN_LOCK && mp_custom.lock_show_time &&
+    if (mp_app_state.screen == MP_SCREEN_LOCK && !mp_custom.lock_show_time &&
         mp_custom.lock_time_until_ms &&
         (int32_t)(now - mp_custom.lock_time_until_ms) >= 0) {
-        mp_custom.lock_show_time = 0;
+        mp_custom.lock_show_time = 1;
         mp_custom.lock_time_until_ms = 0;
-        page_commit();                /* 锁屏看时间超时，自动切回纯净壁纸 */
+        page_commit();                /* 锁屏壁纸预览超时，自动切回时钟表盘 */
     }
 
     if (mp_app_state.screen == MP_SCREEN_LOCK && mp_app_state.lock_prompt &&

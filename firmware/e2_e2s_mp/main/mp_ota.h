@@ -65,6 +65,11 @@ uint8_t mp_ota_verify_staged(uint8_t batt_pct, bool batt_valid, bool charging);
 /* 中止当前接收会话（清理 RAM 状态，对当前运行槽与官方槽零影响）。 */
 void mp_ota_abort(void);
 
+/* 0x55：把 0x530000 头扇区与 0x540000 暂存数据区里的未知数据先备份到 SD 卡
+ * (/sdcard/mp/ota_stage_*.bin)，再擦除成空白以便重新开启原地 OTA。
+ * 返回 MP_ST_OK / MP_ST_FAIL / MP_ST_OTA_FLASH_ERR。 */
+uint8_t mp_ota_reclaim_stage(void);
+
 /* 仅在 mp_ota_verify_staged() 返回 MP_ST_OK 且外设已收尾后调用：
  * 进入纯 IRAM 关 Cache 覆写当前第三方运行槽并软复位（永不返回）。 */
 void __attribute__((noreturn)) mp_ota_apply_and_reboot(void);

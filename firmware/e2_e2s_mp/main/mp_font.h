@@ -33,6 +33,7 @@ extern const GFXfont Dialog_plain_16;
 extern const GFXfont Inter_UI_16;
 extern const GFXfont Inter_Num_26;
 extern const GFXfont Inter_Clock_66;
+extern const GFXfont Inter_Flip_78;  /* 样式 6 翻页时钟 78 px 等宽数字 */
 
 int mp_gfx_width(const GFXfont *font, const char *s);
 void mp_gfx_text(uint8_t *fb, const GFXfont *font, int x, int baseline,

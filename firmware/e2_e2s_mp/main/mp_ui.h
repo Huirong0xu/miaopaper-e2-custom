@@ -180,7 +180,7 @@ typedef enum {
     MP_SCREEN_MUSIC_LIST, /* 音乐：曲库列表 */
     MP_SCREEN_MUSIC_PLAY, /* 音乐：纯静态零动图省电播放页 */
     MP_SCREEN_WP_SETTING, /* 设置 -> 壁纸设定（3槽） */
-    MP_SCREEN_CLOCK_SETTING, /* 设置 -> 时间样式（5款表盘） */
+    MP_SCREEN_CLOCK_SETTING, /* 设置 -> 时间样式（6款表盘） */
     MP_SCREEN_COUNT
 } mp_screen_t;
 

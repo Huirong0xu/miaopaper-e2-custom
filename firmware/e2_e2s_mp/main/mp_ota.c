@@ -13,7 +13,9 @@
  */
 #include "mp_ota.h"
 
+#include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include "esp_app_desc.h"
 #include "esp_attr.h"
@@ -687,6 +689,72 @@ void mp_ota_abort(void)
     s_written = 0;
     s_buf_fill = 0;
     s_sector_base = 0;
+}
+
+/* ---------------- 0x55：备份并清理未知暂存区数据 ---------------- */
+
+#define OTA_RECLAIM_DIR "/sdcard/mp"
+
+static bool reclaim_backup_block(const char *path, uint32_t addr, uint32_t len)
+{
+    (void)mkdir(OTA_RECLAIM_DIR, 0775);
+    FILE *f = fopen(path, "wb");
+    if (!f) {
+        return false;
+    }
+    bool ok = true;
+    for (uint32_t off = 0; off < len && ok; off += OTA_SECTOR_SIZE) {
+        uint32_t n = len - off;
+        if (n > OTA_SECTOR_SIZE) {
+            n = OTA_SECTOR_SIZE;
+        }
+        if (esp_flash_read(NULL, s_ota_copy_buf, addr + off, n) != ESP_OK ||
+            fwrite(s_ota_copy_buf, 1, n, f) != n) {
+            ok = false;
+        }
+    }
+    if (fclose(f) != 0) {
+        ok = false;
+    }
+    return ok;
+}
+
+uint8_t mp_ota_reclaim_stage(void)
+{
+    uint8_t reason = 0;
+    uint8_t head[4] = {0};
+
+    /* 1) 0x530000 暂存头扇区（4 KiB）：非空白则先备份再擦除。 */
+    if (!flash_region_is_blank(MP_OTA_STAGE_HDR_ADDR, OTA_SECTOR_SIZE, &reason, head)) {
+        if (!reclaim_backup_block(OTA_RECLAIM_DIR "/ota_stage_hdr_backup.bin",
+                                  MP_OTA_STAGE_HDR_ADDR, OTA_SECTOR_SIZE)) {
+            return MP_ST_FAIL;
+        }
+        if (esp_flash_erase_region(NULL, MP_OTA_STAGE_HDR_ADDR, OTA_SECTOR_SIZE) != ESP_OK ||
+            !flash_region_is_blank(MP_OTA_STAGE_HDR_ADDR, OTA_SECTOR_SIZE, NULL, NULL)) {
+            return MP_ST_OTA_FLASH_ERR;
+        }
+    }
+
+    /* 2) 0x540000 起的镜像暂存数据区：按 64 KiB 块扫描，非空白块整块备份后擦除。 */
+    uint32_t span = MP_OTA_MAX_IMAGE_SIZE + OTA_ALIGN_64K;
+    for (uint32_t off = 0; off < span; off += OTA_ALIGN_64K) {
+        uint32_t addr = MP_OTA_STAGE_DATA_ADDR + off;
+        if (flash_region_is_blank(addr, OTA_ALIGN_64K, NULL, NULL)) {
+            continue;
+        }
+        char path[80];
+        snprintf(path, sizeof(path), OTA_RECLAIM_DIR "/ota_stage_data_%06x.bin",
+                 (unsigned)addr);
+        if (!reclaim_backup_block(path, addr, OTA_ALIGN_64K)) {
+            return MP_ST_FAIL;
+        }
+        if (esp_flash_erase_region(NULL, addr, OTA_ALIGN_64K) != ESP_OK ||
+            !flash_region_is_blank(addr, OTA_ALIGN_64K, NULL, NULL)) {
+            return MP_ST_OTA_FLASH_ERR;
+        }
+    }
+    return MP_ST_OK;
 }
 
 /* 关 Cache 后专用的无 OS 回调表（全函数驻留 IRAM，零锁/零 yield/零阻塞）。 */

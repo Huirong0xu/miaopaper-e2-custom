@@ -23,6 +23,7 @@
 #include "fonts/font_ui16.h"
 #include "fonts/font_num26.h"
 #include "fonts/font_clock.h"
+#include "fonts/font_flip.h"
 #include "fonts/font_small_ascii.h"
 
 /* Adafruit-GFX 字体位图是**位连续**打包的：一个 glyph 的行与行之间不补齐到

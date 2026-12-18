@@ -1,12 +1,12 @@
 #pragma once
-/* mp_custom.h — 定制四合一核心模块（四卡片桌面 / 原版手感背单词 / 静态省电音乐 / 3槽壁纸 / 5款时钟表盘）。
+/* mp_custom.h — 定制核心模块（精简版：两卡片主桌面【单词】【设置】/ 背单词 / 3槽壁纸 / 6款时钟表盘；小说与音乐已移除）。
  *
  * 与模拟器 sim_os.js 1:1 对齐：
  *   - 主桌面：四卡片【单词】【小说】【音乐】【设置】
  *   - 背单词：看英想中 / 看中想英强反白区分 + 胶囊键发音 + 左右翻例句 + 点○/×揭晓解释 + 长按○/×改判 + 长按左键退出
  *   - 小说：10/12/14px 三档点阵字号 + 圆键下一页 / 叉键上一页 / 左右键调字号 / 胶囊键退出
  *   - 音乐：纯静态零动图省电黑胶界面（零逐秒刷屏）
- *   - 锁屏：3 张壁纸槽 + 5 款时钟表盘（极简大字 / 壁纸悬浮卡 / 复古电子表 / 国风书斋历 / 极客仪表盘）
+ *   - 锁屏：3 张壁纸槽 + 6 款时钟表盘（极简大字 / 壁纸悬浮卡 / 复古电子表 / 国风书斋历 / 极客仪表盘 / 翻页时钟）
  */
 #include <stdbool.h>
 #include <stddef.h>
@@ -16,14 +16,14 @@
 
 /* ---------------- 定制界面状态（驻留 .bss，不占主任务栈） ---------------- */
 typedef struct {
-    /* 主桌面四卡片：0=单词 1=小说 2=音乐 3=设置 */
+    /* 主桌面两卡片：0=单词 1=设置（小说/音乐已移除） */
     uint8_t home_sel;
 
-    /* 3 槽壁纸与 5 款时钟表盘 */
+    /* 3 槽壁纸与 6 款时钟表盘 */
     uint8_t wp_preview_slot;     /* 0..2 */
-    uint8_t clock_preview_style; /* 0..4 */
-    uint8_t lock_show_time;      /* 锁屏下短按右键 -> 1 显示时间，超时或再按回壁纸 */
-    uint32_t lock_time_until_ms; /* 自动切回壁纸的截止时间 */
+    uint8_t clock_preview_style; /* 0..5 */
+    uint8_t lock_show_time;      /* 锁屏显示：1=时钟表盘(默认)，0=壁纸(短按▶临时看 5 秒) */
+    uint32_t lock_time_until_ms; /* 壁纸预览的截止时间（超时自动切回时钟，0=不超时） */
 
     /* 背单词状态 */
     uint8_t vocab_book_sel;      /* 0..2=内置词书, 3=生词本 */
@@ -57,7 +57,7 @@ extern mp_custom_state_t mp_custom;
 void mp_custom_init(void);
 void mp_custom_rescan_media(void);
 
-/* 5 款时间样式名称与壁纸槽名称 */
+/* 6 款时间样式名称与壁纸槽名称 */
 const char *mp_custom_clock_name(uint8_t style);
 const char *mp_custom_font_label(uint8_t px);
 

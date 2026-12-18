@@ -45,7 +45,7 @@
 #define MP_READ_DIR_PORTRAIT  1  /* 阅读方向：竖屏（顺时针旋转 90 度阅读） */
 
 #define MP_WP_SLOT_COUNT      3  /* 固定 3 张锁屏壁纸槽 */
-#define MP_CLOCK_STYLE_COUNT  5  /* 5 款锁屏时间样式 */
+#define MP_CLOCK_STYLE_COUNT  6  /* 6 款锁屏时间样式 */
 #define MP_VOCAB_MODE_EN2CN   0  /* 看英想中 */
 #define MP_VOCAB_MODE_CN2EN   1  /* 看中想英 */
 
@@ -66,7 +66,8 @@ typedef struct {
     uint8_t backlight_level;   /* 背光亮度 0..3（0=关） */
     uint8_t read_dir;          /* 阅读方向 0=横屏 1=竖屏 */
     uint8_t read_font_px;      /* 小说阅读字号：10 / 12 / 14 */
-    uint8_t clock_style;       /* 锁屏时间样式：0..4 */
+    uint8_t clock_style;       /* 锁屏时间样式：0..5 */
+    uint8_t clock_hour12;      /* 时钟制式：0=24 小时，1=12 小时 */
     uint8_t active_wp_slot;    /* 当前启用壁纸槽：0..2 */
     uint8_t vocab_mode;        /* 背词模式：0=看英想中, 1=看中想英 */
 } mp_settings_t;

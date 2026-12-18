@@ -101,6 +101,7 @@
 #define MP_OP_OTA_DATA 0x52      /* [off u24 BE][data 1..240B] 顺序分片写入 */
 #define MP_OP_OTA_END 0x53       /* [] 整包校验 + IRAM 自刷写当前第三方槽 + 软复位 */
 #define MP_OP_OTA_ABORT 0x54     /* [] 取消会话并恢复原界面 */
+#define MP_OP_OTA_RECLAIM 0x55   /* [] 备份并清理未知暂存区数据（0x530000/0x540000），仅解锁态可用 */
 
 /* 0x1F1F 上的对时命令；后面 9 字节见 PORT_SPEC §7.5。 */
 #define MP_OP_SET_TIME 0xDD

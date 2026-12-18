@@ -53,6 +53,7 @@ static const char *TAG = "mp_store";
 #define SETTINGS_MAGIC1 'P'
 #define SETTINGS_MAGIC2 'S'
 #define SETTINGS_MAGIC3 '1'
+#define SETTINGS_MAGIC3_V2 '2'   /* v2: 20 B，新增 clock_hour12（buf[16]），CRC 在 buf[19] */
 #define STATS_MAGIC0 'M'
 #define STATS_MAGIC1 'P'
 #define STATS_MAGIC2 'R'
@@ -1242,22 +1243,37 @@ void mp_settings_defaults(void)
     mp_settings.read_dir = MP_READ_DIR_LANDSCAPE;
     mp_settings.read_font_px = 14;          /* 默认 14px (支持 10/12/14 三档) */
     mp_settings.clock_style = 0;            /* 默认样式 0: 极简大字 */
+    mp_settings.clock_hour12 = 0;           /* 默认 24 小时制 */
     mp_settings.active_wp_slot = 0;         /* 默认壁纸槽 1 */
     mp_settings.vocab_mode = MP_VOCAB_MODE_EN2CN;
 }
 
 int mp_settings_load(void)
 {
-    uint8_t buf[16];
+    uint8_t buf[20];
     bool ok = false;
+    size_t want = sizeof(buf);
     if (take() != 0) {
         return -1;
     }
+    memset(buf, 0, sizeof(buf));
     int fd = open(MP_SETTINGS, O_RDONLY);
     if (fd >= 0) {
-        ok = read_all(fd, buf, sizeof(buf)) == 0 && buf[0] == SETTINGS_MAGIC0 &&
-             buf[1] == SETTINGS_MAGIC1 && buf[2] == SETTINGS_MAGIC2 &&
-             buf[3] == SETTINGS_MAGIC3 && buf[15] == settings_crc(buf, 15);
+        struct stat st;
+        if (fstat(fd, &st) == 0 && st.st_size == 16) {
+            want = 16;              /* 旧版 v1 文件：16 B，无时钟制式字段 */
+        }
+        if (read_all(fd, buf, want) == 0) {
+            if (want == 16) {
+                ok = buf[0] == SETTINGS_MAGIC0 && buf[1] == SETTINGS_MAGIC1 &&
+                     buf[2] == SETTINGS_MAGIC2 && buf[3] == SETTINGS_MAGIC3 &&
+                     buf[15] == settings_crc(buf, 15);
+            } else {
+                ok = buf[0] == SETTINGS_MAGIC0 && buf[1] == SETTINGS_MAGIC1 &&
+                     buf[2] == SETTINGS_MAGIC2 && buf[3] == SETTINGS_MAGIC3_V2 &&
+                     buf[19] == settings_crc(buf, 19);
+            }
+        }
         close(fd);
     }
     if (ok) {
@@ -1276,6 +1292,7 @@ int mp_settings_load(void)
         mp_settings.active_wp_slot = buf[13] % MP_WP_SLOT_COUNT;
         mp_settings.vocab_mode =
             (buf[14] == MP_VOCAB_MODE_CN2EN) ? MP_VOCAB_MODE_CN2EN : MP_VOCAB_MODE_EN2CN;
+        mp_settings.clock_hour12 = (want == 20 && buf[16]) ? 1u : 0u;
     }
     give();
     if (ok) {
@@ -1287,7 +1304,7 @@ int mp_settings_load(void)
 
 int mp_settings_save(void)
 {
-    uint8_t buf[16];
+    uint8_t buf[20];
     if (take() != 0) {
         return -1;
     }
@@ -1295,7 +1312,7 @@ int mp_settings_save(void)
     buf[0] = SETTINGS_MAGIC0;
     buf[1] = SETTINGS_MAGIC1;
     buf[2] = SETTINGS_MAGIC2;
-    buf[3] = SETTINGS_MAGIC3;
+    buf[3] = SETTINGS_MAGIC3_V2;
     buf[4] = mp_settings.ble_enabled;
     buf[5] = mp_settings.sleep_timeout_idx;
     buf[6] = mp_settings.epd_partial_enabled;
@@ -1314,7 +1331,8 @@ int mp_settings_save(void)
     buf[14] = (mp_settings.vocab_mode == MP_VOCAB_MODE_CN2EN)
                   ? MP_VOCAB_MODE_CN2EN
                   : MP_VOCAB_MODE_EN2CN;
-    buf[15] = settings_crc(buf, 15);
+    buf[16] = mp_settings.clock_hour12 ? 1u : 0u;
+    buf[19] = settings_crc(buf, 19);
 
     (void)unlink(MP_SETTINGS);
     int fd = open(MP_SETTINGS, O_WRONLY | O_CREAT, 0666);

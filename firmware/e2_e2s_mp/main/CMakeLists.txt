@@ -20,6 +20,7 @@ idf_component_register(
          "mp_toc.c"
          "mp_custom.c"
          "mp_audio.c"
+         "mp_clock_flip.c"
     INCLUDE_DIRS "."
     # Public: the mp_* headers are included across the modules and by main.c,
     # and these components' headers appear in main's public surface

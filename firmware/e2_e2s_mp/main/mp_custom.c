@@ -5,7 +5,7 @@
  *   2. 复刻原版手感【单词】模块（看英想中 / 看中想英强反白区分 + 双语例句翻页 + 改判 + 生词本）
  *   3. 纯静态零动图省电【音乐】模块（预留 ES8311/I2S 驱动接口）
  *   4. 固定 3 槽锁屏壁纸（支持 SD 上传 lock/lock1/lock2.bin，空槽自动显示精美内置点阵壁纸）
- *   5. 5 款高颜值 1-bit 锁屏时钟表盘（极简大字 / 壁纸悬浮卡 / 复古电子表 / 国风书斋历 / 极客仪表盘）
+ *   5. 6 款高颜值 1-bit 锁屏时钟表盘（极简大字 / 壁纸悬浮卡 / 复古电子表 / 国风书斋历 / 极客仪表盘 / 翻页时钟）
  *   6. 安全只读探测原厂 OTA 槽与 /sdcard/bk 目录（BLE 0x60..0x62，绝不写入任何字节）
  */
 #include "mp_custom.h"
@@ -27,6 +27,7 @@
 
 #include "gfx.h"
 #include "mp_audio.h"
+#include "mp_clock_flip.h"
 #include "mp_font.h"
 #include "mp_store.h"
 
@@ -434,6 +435,7 @@ static const char *const k_clock_names[MP_CLOCK_STYLE_COUNT] = {
     "复古电子表",
     "国风书斋历",
     "极客仪表盘",
+    "翻页时钟",
 };
 
 static const char *const k_music_modes[3] = {
@@ -877,17 +879,18 @@ void mp_custom_render_home(uint8_t *fb, const mp_ui_state_t *st, uint16_t book_c
              (unsigned)(st->day ? st->day : 1), k_wk[wk]);
     draw_simple_status(fb, st, left, NULL, true);
 
-    static const char *const k_titles[4] = { "单词", "小说", "音乐", "设置" };
-    char subs[4][16];
+    /* 精简版主桌面：仅保留【单词】【设置】两张卡片（小说 / 音乐功能已移除） */
+    (void)book_count;
+    static const char *const k_titles[2] = { "单词", "设置" };
+    char subs[2][16];
     uint8_t wc = mp_custom_vocab_wrong_count();
     if (wc > 0) snprintf(subs[0], sizeof(subs[0]), "生词%u", (unsigned)wc);
     else snprintf(subs[0], sizeof(subs[0]), "%u词书", (unsigned)VOCAB_BOOK_COUNT);
-    snprintf(subs[1], sizeof(subs[1]), "%u本书", (unsigned)book_count);
-    snprintf(subs[2], sizeof(subs[2]), "%s", mp_custom.music_playing ? "播放中" : "3首歌");
-    snprintf(subs[3], sizeof(subs[3]), "壁纸%u", (unsigned)(mp_settings.active_wp_slot % 3u) + 1u);
+    snprintf(subs[1], sizeof(subs[1]), "表盘%u",
+             (unsigned)(mp_settings.clock_style % MP_CLOCK_STYLE_COUNT) + 1u);
 
-    const int pos[4] = { 7, 67, 127, 187 };
-    for (int i = 0; i < 4; i++) {
+    const int pos[2] = { 63, 131 };
+    for (int i = 0; i < 2; i++) {
         int x = pos[i];
         bool sel = (mp_custom.home_sel == (uint8_t)i);
         if (sel) {
@@ -897,7 +900,7 @@ void mp_custom_render_home(uint8_t *fb, const mp_ui_state_t *st, uint16_t book_c
             rrect_frame(fb, x + 1, 25, 54, 72, 1);
         }
         int fg = sel ? 0 : 1;
-        draw_card_icon(fb, i, x + 28, 32, fg);
+        draw_card_icon(fb, i == 0 ? 0 : 3, x + 28, 32, fg);
         int tw = mp_utf8_width_px(k_titles[i], 16);
         mp_utf8_draw_px(fb, x + (56 - tw) / 2, 59, k_titles[i], 16, 56, fg);
         int sw = mp_utf8_width_px(subs[i], 10);
@@ -1257,7 +1260,7 @@ void mp_custom_render_music_play(uint8_t *fb, const mp_ui_state_t *st)
 }
 
 /* ================================================================== *
- * 7. 3 槽壁纸与 5 款高颜值锁屏时钟表盘
+ * 7. 3 槽壁纸与 6 款高颜值锁屏时钟表盘
  * ================================================================== */
 static void draw_builtin_wp(uint8_t *fb, uint8_t slot)
 {
@@ -1361,9 +1364,16 @@ static void render_clock_face(uint8_t *fb, const mp_ui_state_t *st,
     uint8_t wk = (st->week >= 1 && st->week <= 7) ? st->week : 1;
     uint8_t hh = st->hour % 24u;
     uint8_t mi = st->min % 60u;
+    uint8_t dh = hh;                        /* 12 小时制下的显示小时 1..12 */
+    if (mp_settings.clock_hour12) {
+        dh = (uint8_t)(hh % 12u);
+        if (dh == 0u) {
+            dh = 12u;
+        }
+    }
 
     char tstr[8], dstr[16];
-    snprintf(tstr, sizeof(tstr), "%02u:%02u", (unsigned)hh, (unsigned)mi);
+    snprintf(tstr, sizeof(tstr), "%02u:%02u", (unsigned)dh, (unsigned)mi);
     snprintf(dstr, sizeof(dstr), "%04u-%02u-%02u", (unsigned)yy, (unsigned)mo, (unsigned)dy);
 
     style %= MP_CLOCK_STYLE_COUNT;
@@ -1401,7 +1411,7 @@ static void render_clock_face(uint8_t *fb, const mp_ui_state_t *st,
         rrect_frame(fb, 6, 5, 238, 112, 1);
         rrect_fill(fb, 10, 8, 230, 13, 1);
         mp_utf8_draw_px(fb, 15, 10, "PAPERANG · QUARTZ", 10, 128, 0);
-        mp_utf8_draw_px(fb, 154, 10, "24H", 10, 26, 0);
+        mp_utf8_draw_px(fb, 154, 10, mp_settings.clock_hour12 ? "12H" : "24H", 10, 26, 0);
         char bat[16];
         snprintf(bat, sizeof(bat), "BAT:%u%%", (unsigned)st->battery);
         mp_utf8_draw_px(fb, 188, 10, bat, 10, 50, 0);
@@ -1414,7 +1424,7 @@ static void render_clock_face(uint8_t *fb, const mp_ui_state_t *st,
             mp_utf8_draw_px(fb, wx + 3, 26, k_wks[i], 10, 20, today ? 0 : 1);
         }
         gfx_hline(fb, 10, 239, 38, 1);
-        draw_seg7_pair(fb, 16, 44, 24, 48, 5, 6, hh, 1);
+        draw_seg7_pair(fb, 16, 44, 24, 48, 5, 6, dh, 1);
         rrect_fill(fb, 76, 55, 5, 5, 1);
         rrect_fill(fb, 76, 76, 5, 5, 1);
         draw_seg7_pair(fb, 87, 44, 24, 48, 5, 6, mi, 1);
@@ -1459,7 +1469,7 @@ static void render_clock_face(uint8_t *fb, const mp_ui_state_t *st,
         if (!is_preview) {
             mp_utf8_draw_px(fb, rx + 2, 95, "◀换样式 ▶壁纸 长按▶解锁", 10, 132, 1);
         }
-    } else {
+    } else if (style == 4u) {
         /* 样式 5：极客仪表盘 */
         gfx_rect(fb, 0, 0, MP_FB_W, 15, 1);
         mp_utf8_draw_px(fb, 6, 3, "E2.CHRONO // SYS_HUD", 10, 160, 0);
@@ -1473,7 +1483,7 @@ static void render_clock_face(uint8_t *fb, const mp_ui_state_t *st,
         snprintf(loc, sizeof(loc), "%04u.%02u.%02u %s", (unsigned)yy, (unsigned)mo, (unsigned)dy, k_wk_en[wk]);
         mp_utf8_draw_px(fb, bx + 7, by + 4, loc, 10, 126, 1);
         gfx_hline(fb, bx + 5, bx + bw - 6, by + 16, 1);
-        draw_seg7_pair(fb, bx + 12, by + 22, 20, 36, 4, 4, hh, 1);
+        draw_seg7_pair(fb, bx + 12, by + 22, 20, 36, 4, 4, dh, 1);
         rrect_fill(fb, bx + 64, by + 31, 4, 4, 1);
         rrect_fill(fb, bx + 64, by + 45, 4, 4, 1);
         draw_seg7_pair(fb, bx + 74, by + 22, 20, 36, 4, 4, mi, 1);
@@ -1498,6 +1508,11 @@ static void render_clock_face(uint8_t *fb, const mp_ui_state_t *st,
             gfx_hline(fb, 0, MP_FB_W - 1, 102, 1);
             mp_utf8_draw_px(fb, 10, 106, "[◀]STYLE  [▶]WALLPAPER  [HOLD▶]UNLOCK", 10, 232, 1);
         }
+    } else {
+        /* 样式 6：翻页时钟（Flip Clock，无秒针的 1-bit 墨水屏版，实现在 mp_clock_flip.c） */
+        mp_clock_flip_render(fb, hh, mi, yy, mo, dy, wk,
+                             st->battery, st->battery_valid, st->charging,
+                             mp_settings.clock_hour12 != 0u, is_preview);
     }
 }
 
@@ -1518,6 +1533,8 @@ void mp_custom_render_clock_setting(uint8_t *fb, const mp_ui_state_t *st,
 void mp_custom_render_lock(uint8_t *fb, const mp_ui_state_t *st,
                            const uint8_t *wp_img, bool wp_valid)
 {
+    /* 锁屏默认显示时钟表盘（样式由「时间样式」设置决定，含样式 6 翻页时钟）；
+     * 短按 ▶ 可临时切到壁纸 5 秒，超时或再按 ▶ 回到时钟。 */
     if (mp_custom.lock_show_time) {
         render_clock_face(fb, st, mp_settings.clock_style, false, wp_img, wp_valid);
         return;
